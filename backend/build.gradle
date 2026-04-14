@@ -1,0 +1,71 @@
+plugins {
+	id 'java'
+	id 'org.springframework.boot' version '4.0.5'
+	id 'io.spring.dependency-management' version '1.1.7'
+	id 'co.uzzu.dotenv.gradle' version '4.0.0'
+}
+
+group = 'com'
+version = '0.0.1-SNAPSHOT'
+
+java {
+	toolchain {
+		languageVersion = JavaLanguageVersion.of(17)
+	}
+}
+
+repositories {
+	mavenCentral()
+}
+
+dependencies {
+	// Web MVC + embedded Tomcat
+	implementation 'org.springframework.boot:spring-boot-starter-web'
+	// BCrypt (spring-security-crypto only — no full Spring Security)
+	implementation 'org.springframework.security:spring-security-crypto'
+	// JPA + Hibernate 6
+	implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+	// Bean Validation (@Valid, @NotBlank, @Email …)
+	implementation 'org.springframework.boot:spring-boot-starter-validation'
+	// Actuator (/actuator/health)
+	implementation 'org.springframework.boot:spring-boot-starter-actuator'
+	// PostgreSQL JDBC driver
+	runtimeOnly 'org.postgresql:postgresql'
+	// Flyway migrations
+	implementation 'org.flywaydb:flyway-core'
+	implementation 'org.flywaydb:flyway-database-postgresql'
+	// JWT (jjwt 0.12.x API)
+	implementation 'io.jsonwebtoken:jjwt-api:0.12.6'
+	runtimeOnly  'io.jsonwebtoken:jjwt-impl:0.12.6'
+	runtimeOnly  'io.jsonwebtoken:jjwt-jackson:0.12.6'
+	// Lombok — reduces entity/DTO boilerplate
+	compileOnly 'org.projectlombok:lombok'
+	annotationProcessor 'org.projectlombok:lombok'
+	// Test
+	testImplementation 'org.springframework.boot:spring-boot-starter-test'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.named('test') {
+	useJUnitPlatform()
+}
+
+// Resolve env vars at project/configuration time (not inside the task block).
+// .env.local takes precedence over .env when it exists — allows local devs to
+// override the Docker 'db' hostname with 'localhost' without touching .env.
+// The dotenv plugin only exposes 'env' for the default .env file, so we read
+// .env.local manually with java.util.Properties when present.
+def resolveBootRunEnv() {
+	def localEnvFile = file('.env.local')
+	if (localEnvFile.exists()) {
+		def props = new Properties()
+		localEnvFile.withInputStream { props.load(it) }
+		return props as Map<String, String>
+	}
+	return env.allVariables()
+}
+def bootRunEnv = resolveBootRunEnv()
+
+tasks.named('bootRun') {
+	environment bootRunEnv
+}

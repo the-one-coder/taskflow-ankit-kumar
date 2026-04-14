@@ -1,0 +1,767 @@
+openapi: 3.0.3
+info:
+  title: TaskFlow API
+  description: |
+    REST API for the TaskFlow task management system.
+    All endpoints except `/auth/register` and `/auth/login` require a valid JWT Bearer token.
+  version: 1.0.0
+  contact:
+    name: TaskFlow Engineering
+
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Local development server
+
+tags:
+  - name: Auth
+    description: Registration and login
+  - name: Projects
+    description: Project management (owner-scoped)
+  - name: Tasks
+    description: Task management within projects
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Security
+# ─────────────────────────────────────────────────────────────────────────────
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    # ── Domain objects ───────────────────────────────────────────────────────
+
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        name:
+          type: string
+          example: "Jane Doe"
+        email:
+          type: string
+          format: email
+          example: "jane@example.com"
+
+    Project:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: "Website Redesign"
+        description:
+          type: string
+          nullable: true
+          example: "Q2 redesign project"
+        owner_id:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+
+    ProjectDetail:
+      allOf:
+        - $ref: '#/components/schemas/Project'
+        - type: object
+          properties:
+            tasks:
+              type: array
+              items:
+                $ref: '#/components/schemas/Task'
+
+    Task:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          example: "Design homepage"
+        description:
+          type: string
+          nullable: true
+        status:
+          $ref: '#/components/schemas/TaskStatus'
+        priority:
+          $ref: '#/components/schemas/TaskPriority'
+        project_id:
+          type: string
+          format: uuid
+        assignee_id:
+          type: string
+          format: uuid
+          nullable: true
+        creator_id:
+          type: string
+          format: uuid
+          description: |
+            UUID of the user who created this task. Immutable after creation.
+            Exposed in the response so the client can conditionally render
+            delete/edit controls (show only to the project owner or creator).
+            Also used as the third authorization grant for task listing:
+            creator | assignee | project owner all have read access.
+        due_date:
+          type: string
+          format: date
+          nullable: true
+          example: "2026-04-15"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    TaskStatus:
+      type: string
+      enum:
+        - todo
+        - in_progress
+        - done
+      example: "todo"
+
+    TaskPriority:
+      type: string
+      enum:
+        - low
+        - medium
+        - high
+      example: "medium"
+
+    # ── Stats ────────────────────────────────────────────────────────────────
+
+    ProjectStats:
+      type: object
+      properties:
+        total:
+          type: integer
+          example: 10
+        by_status:
+          type: object
+          properties:
+            todo:
+              type: integer
+            in_progress:
+              type: integer
+            done:
+              type: integer
+        by_assignee:
+          type: array
+          items:
+            type: object
+            properties:
+              assignee_id:
+                type: string
+                format: uuid
+                nullable: true
+              count:
+                type: integer
+
+    # ── Request bodies ───────────────────────────────────────────────────────
+
+    RegisterRequest:
+      type: object
+      required:
+        - name
+        - email
+        - password
+      properties:
+        name:
+          type: string
+          example: "Jane Doe"
+        email:
+          type: string
+          format: email
+          example: "jane@example.com"
+        password:
+          type: string
+          minLength: 8
+          example: "supersecret123"
+
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          example: "jane@example.com"
+        password:
+          type: string
+          example: "supersecret123"
+
+    CreateProjectRequest:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          example: "New Project"
+        description:
+          type: string
+          nullable: true
+          example: "Optional description"
+
+    UpdateProjectRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          example: "Updated Name"
+        description:
+          type: string
+          nullable: true
+          example: "Updated description"
+
+    CreateTaskRequest:
+      type: object
+      required:
+        - title
+      properties:
+        title:
+          type: string
+          example: "Design homepage"
+        description:
+          type: string
+          nullable: true
+        priority:
+          $ref: '#/components/schemas/TaskPriority'
+        assignee_id:
+          type: string
+          format: uuid
+          nullable: true
+        due_date:
+          type: string
+          format: date
+          nullable: true
+          example: "2026-04-15"
+
+    UpdateTaskRequest:
+      type: object
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+          nullable: true
+        status:
+          $ref: '#/components/schemas/TaskStatus'
+        priority:
+          $ref: '#/components/schemas/TaskPriority'
+        assignee_id:
+          type: string
+          format: uuid
+          nullable: true
+        due_date:
+          type: string
+          format: date
+          nullable: true
+
+    # ── Response bodies ──────────────────────────────────────────────────────
+
+    TokenResponse:
+      type: object
+      properties:
+        token:
+          type: string
+          example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+        user:
+          $ref: '#/components/schemas/User'
+
+    ProjectListResponse:
+      type: object
+      properties:
+        projects:
+          type: array
+          items:
+            $ref: '#/components/schemas/Project'
+
+    TaskListResponse:
+      type: object
+      properties:
+        tasks:
+          type: array
+          items:
+            $ref: '#/components/schemas/Task'
+
+    # ── Error responses ──────────────────────────────────────────────────────
+
+    ApiErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+          example: "validation failed"
+        fields:
+          type: object
+          additionalProperties:
+            type: string
+          example:
+            email: "is required"
+            name: "must not be blank"
+
+
+
+  responses:
+    Unauthorized:
+      description: Missing or invalid JWT token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+          example:
+            error: "unauthorized"
+
+    Forbidden:
+      description: Authenticated but not allowed to perform this action
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+          example:
+            error: "forbidden"
+
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+          example:
+            error: "not found"
+
+    ValidationFailed:
+      description: Request body failed validation
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiErrorResponse'
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Global security (overridden on auth endpoints)
+# ─────────────────────────────────────────────────────────────────────────────
+security:
+  - BearerAuth: []
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Paths
+# ─────────────────────────────────────────────────────────────────────────────
+paths:
+
+  # ── Auth ───────────────────────────────────────────────────────────────────
+
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a new user
+      description: Creates a new user account and returns a JWT token.
+      security: []       # No auth required
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: User registered successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '409':
+          description: Email already registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+              example:
+                error: "email already in use"
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Login and obtain a JWT token
+      description: Validates credentials and returns a JWT valid for 24 hours.
+      security: []       # No auth required
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ── Projects ───────────────────────────────────────────────────────────────
+
+  /projects:
+    get:
+      tags: [Projects]
+      summary: List accessible projects
+      description: Returns projects the current user owns **or** has tasks assigned in.
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+          description: Page number (bonus pagination)
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Items per page (bonus pagination)
+      responses:
+        '200':
+          description: List of projects
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    post:
+      tags: [Projects]
+      summary: Create a new project
+      description: Creates a project owned by the authenticated user.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProjectRequest'
+      responses:
+        '201':
+          description: Project created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /projects/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Project UUID
+
+    get:
+      tags: [Projects]
+      summary: Get project details with tasks
+      description: Returns the project and all its tasks. Accessible to the owner or any user assigned to a task in the project.
+      responses:
+        '200':
+          description: Project detail with embedded tasks
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    patch:
+      tags: [Projects]
+      summary: Update a project
+      description: Updates project name and/or description. **Owner only.**
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProjectRequest'
+      responses:
+        '200':
+          description: Updated project
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      tags: [Projects]
+      summary: Delete a project and all its tasks
+      description: Permanently deletes the project and cascades to all tasks. **Owner only.**
+      responses:
+        '204':
+          description: Project deleted successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ── Tasks ──────────────────────────────────────────────────────────────────
+
+  /tasks:
+    get:
+      tags: [Tasks]
+      summary: List my assigned tasks (cross-project)
+      description: |
+        Returns all tasks assigned to the authenticated user across **all** their projects.
+        This is a "my tasks" view — no project scope needed.
+        Backed by a single index scan on `tasks.assignee_id`.
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/TaskStatus'
+          description: Optional filter by task status
+      responses:
+        '200':
+          description: Tasks assigned to the current user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /projects/{id}/tasks:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Project UUID
+
+    get:
+      tags: [Tasks]
+      summary: List tasks in a project
+      description: |
+        Returns tasks for the given project with optional `status` and `assignee` filters.
+
+        **Authorization — need-to-know access model:**
+        Access is granted to the **project owner**, any user who is currently **assigned
+        to at least one task** in the project, or any user who **created at least one task**
+        in the project. All other authenticated users receive `403 Forbidden`.
+
+        **Security rationale:**
+        Tasks often contain sensitive business context (titles, descriptions, assignee
+        identities, due dates). Exposing this to arbitrary authenticated users is a
+        data-privacy risk. A compromised account's blast radius is minimised by ensuring
+        only directly-involved personnel can read task data. This mirrors industry-standard
+        need-to-know access control.
+
+        **Future scope:** A dedicated `Admin` role would bypass this check for
+        audit, compliance, and support purposes without widening access for all users.
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/TaskStatus'
+          description: Filter tasks by status
+        - name: assignee
+          in: query
+          schema:
+            type: string
+            format: uuid
+          description: Filter tasks by assignee UUID
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: List of tasks
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    post:
+      tags: [Tasks]
+      summary: Create a task in a project
+      description: |
+        Creates a new task in the project. `status` always defaults to `todo` on creation.
+
+        **Authorization: Project owner only.**
+        Only the project owner can create tasks. This keeps task lifecycle authority
+        clear — the owner controls what work exists in their project.
+
+        **Future scope — Project Manager role:**
+        A future `project_members` junction table with a `role` column (`owner` | `manager`
+        | `member`) would allow delegated task creation without transferring full ownership.
+        Until that role model exists, all task creation goes through the owner.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTaskRequest'
+      responses:
+        '201':
+          description: Task created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /tasks/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Task UUID
+
+    patch:
+      tags: [Tasks]
+      summary: Update a task
+      description: |
+        Updates any combination of task fields. All fields are optional — only provided
+        non-null fields are applied (true PATCH semantics).
+
+        **Authorization and field-level permission matrix:**
+
+        | Role             | Allowed fields                                              |
+        |------------------|-------------------------------------------------------------|
+        | Project owner    | All: title, description, status, priority, assignee_id, due_date |
+        | Task creator     | All (same as owner — they authored the task)                |
+        | Task assignee    | `status` only. Attempting to set `priority`, `title`,      |
+        |                  | `description`, `assignee_id`, or `due_date` returns `403`. |
+        | Anyone else      | `403 Forbidden`                                             |
+
+        **Rationale:** Assignees need to track their work state (status) to reflect
+        progress. Decisions about priority, scope, or deadlines belong to the project 
+        owner or the person who created the task.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTaskRequest'
+      responses:
+        '200':
+          description: Updated task
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      tags: [Tasks]
+      summary: Delete a task
+      description: Deletes the task. Allowed for the **project owner** or the original **task creator**.
+      responses:
+        '204':
+          description: Task deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ── Bonus: Stats ───────────────────────────────────────────────────────────
+
+  /projects/{id}/stats:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [Projects]
+      summary: "[Bonus] Get task statistics for a project"
+      description: Returns task counts broken down by status and by assignee. Accessible to project owner and assigned users.
+      responses:
+        '200':
+          description: Project task statistics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectStats'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'

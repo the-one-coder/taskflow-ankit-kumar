@@ -1,0 +1,54 @@
+version: '3.8'
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TaskFlow — Root docker-compose.yml
+# Run from repo root: docker compose up --build
+# All sensitive values are loaded from .env (copy from .env.example).
+# ─────────────────────────────────────────────────────────────────────────────
+
+services:
+  db:
+    image: postgres:15-alpine
+    env_file:
+      - .env
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  migrate:
+    image: flyway/flyway:9-alpine
+    env_file:
+      - .env
+    command: >
+      -url=jdbc:postgresql://db:5432/${POSTGRES_DB}
+      -user=${POSTGRES_USER}
+      -password=${POSTGRES_PASSWORD}
+      migrate
+    volumes:
+      - ./backend/src/main/resources/db/migration:/flyway/sql
+    depends_on:
+      db:
+        condition: service_healthy
+
+  app:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    env_file:
+      - .env
+    environment:
+      SPRING_FLYWAY_ENABLED: "false"   # Migrations are run by the dedicated 'migrate' service above
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:

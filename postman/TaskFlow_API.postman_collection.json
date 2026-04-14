@@ -1,0 +1,1741 @@
+{
+  "info": {
+    "name": "TaskFlow API",
+    "_postman_id": "taskflow-api-collection-v1",
+    "description": "Complete Postman collection for the TaskFlow Task Management API.\n\n## Setup\n1. Set the `baseUrl` collection variable (default: `http://localhost:8080/api/v1`).\n2. Run the **Auth / Register (Owner)** and **Auth / Register (Assignee)** requests first.\n3. The login requests auto-capture tokens into `ownerToken` and `assigneeToken` variables.\n4. All subsequent requests use these tokens automatically.\n\n## Seed Credentials (pre-loaded via Flyway migration)\nThe seed user is available immediately after `docker compose up` — no registration needed:\n- **Email:** `thepoorcoder@example.com`\n- **Password:** `Letmerelax`\n- **Project:** TaskFlow Demo Project (with 3 tasks at different statuses)\n\n## Test Users (created by running this collection)\n- **Owner** (`owner@taskflow.dev` / `owner1234`) — creates projects and tasks.\n- **Assignee** (`assignee@taskflow.dev` / `assign1234`) — gets assigned to tasks.\n- **Outsider** (`outsider@taskflow.dev` / `outsider1234`) — has no project membership, used to verify 403s.\n\n## Scenario Flow\nRequests are ordered to build state progressively:\n1. Register & login all users.\n2. Owner creates a project.\n3. Owner creates tasks (some assigned to `Assignee`).\n4. Verify listing, filtering, and stats.\n5. Test all update permission combinations.\n6. Test all delete permission combinations.\n7. Verify validation (400) and auth (401/403/404) error scenarios.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Automatically inject a constant test X-Correlation-ID header into every request",
+          "pm.request.headers.add({",
+          "    key: 'X-Correlation-ID',",
+          "    value: '123e4567-e89b-12d3-a456-426614174000'",
+          "});"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    { "key": "baseUrl",       "value": "http://localhost:8080/api/v1", "type": "string" },
+    { "key": "ownerToken",    "value": "",                      "type": "string" },
+    { "key": "assigneeToken", "value": "",                      "type": "string" },
+    { "key": "outsiderToken", "value": "",                      "type": "string" },
+    { "key": "ownerId",       "value": "",                      "type": "string" },
+    { "key": "assigneeId",    "value": "",                      "type": "string" },
+    { "key": "outsiderId",    "value": "",                      "type": "string" },
+    { "key": "projectId",     "value": "",                      "type": "string" },
+    { "key": "project2Id",    "value": "",                      "type": "string" },
+    { "key": "taskId",        "value": "",                      "type": "string" },
+    { "key": "assignedTaskId","value": "",                      "type": "string" },
+    { "key": "task3Id",       "value": "",                      "type": "string" }
+  ],
+  "item": [
+
+    {
+      "name": "1. Auth",
+      "description": "Registration and login flows. All happy paths, validation errors, and conflict scenarios.",
+      "item": [
+
+        {
+          "name": "1.1 Register — Owner (201)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+                "pm.test('Response has token and user', () => {",
+                "  const body = pm.response.json();",
+                "  pm.expect(body).to.have.property('token');",
+                "  pm.expect(body.user).to.have.property('id');",
+                "  pm.collectionVariables.set('ownerToken', body.token);",
+                "  pm.collectionVariables.set('ownerId', body.user.id);",
+                "});"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/auth/register", "host": ["{{baseUrl}}"], "path": ["auth","register"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Project Owner\",\n  \"email\": \"owner@taskflow.dev\",\n  \"password\": \"owner1234\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "1.2 Register — Assignee (201)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+                "const body = pm.response.json();",
+                "pm.collectionVariables.set('assigneeToken', body.token);",
+                "pm.collectionVariables.set('assigneeId', body.user.id);"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/auth/register", "host": ["{{baseUrl}}"], "path": ["auth","register"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Task Assignee\",\n  \"email\": \"assignee@taskflow.dev\",\n  \"password\": \"assign1234\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "1.3 Register — Outsider (201)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+                "const body = pm.response.json();",
+                "pm.collectionVariables.set('outsiderToken', body.token);",
+                "pm.collectionVariables.set('outsiderId', body.user.id);"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/auth/register", "host": ["{{baseUrl}}"], "path": ["auth","register"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Outsider User\",\n  \"email\": \"outsider@taskflow.dev\",\n  \"password\": \"outsider1234\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "1.4 Register — Duplicate email (409)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 409 Conflict', () => pm.response.to.have.status(409));",
+                "pm.test('Error message present', () => {",
+                "  pm.expect(pm.response.json().error).to.be.a('string');",
+                "});"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/auth/register", "host": ["{{baseUrl}}"], "path": ["auth","register"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Another Person\",\n  \"email\": \"owner@taskflow.dev\",\n  \"password\": \"owner1234\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "1.5 Register — Missing name (400)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 400', () => pm.response.to.have.status(400));",
+                "pm.test('Validation error on name or fields', () => {",
+                "  const body = pm.response.json();",
+                "  pm.expect(body).to.have.property('error');",
+                "});"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/auth/register", "host": ["{{baseUrl}}"], "path": ["auth","register"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"noname@taskflow.dev\",\n  \"password\": \"password123\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "1.6 Register — Password too short (400)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 400', () => pm.response.to.have.status(400));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/auth/register", "host": ["{{baseUrl}}"], "path": ["auth","register"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Short Pass\",\n  \"email\": \"short@taskflow.dev\",\n  \"password\": \"abc\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "1.7 Register — Invalid email format (400)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 400', () => pm.response.to.have.status(400));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/auth/register", "host": ["{{baseUrl}}"], "path": ["auth","register"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Bad Email\",\n  \"email\": \"not-an-email\",\n  \"password\": \"password123\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "1.8 Login — Owner (200)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                "pm.test('Token refreshed', () => {",
+                "  const body = pm.response.json();",
+                "  pm.expect(body.token).to.be.a('string').and.not.empty;",
+                "  pm.collectionVariables.set('ownerToken', body.token);",
+                "});"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/auth/login", "host": ["{{baseUrl}}"], "path": ["auth","login"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"owner@taskflow.dev\",\n  \"password\": \"owner1234\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "1.9 Login — Wrong password (401)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 401', () => pm.response.to.have.status(401));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/auth/login", "host": ["{{baseUrl}}"], "path": ["auth","login"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"owner@taskflow.dev\",\n  \"password\": \"wrongpassword\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "1.10 Login — Unknown email (401)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 401', () => pm.response.to.have.status(401));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/auth/login", "host": ["{{baseUrl}}"], "path": ["auth","login"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"ghost@taskflow.dev\",\n  \"password\": \"password123\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "1.11 Login — Missing fields (400)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 400', () => pm.response.to.have.status(400));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/auth/login", "host": ["{{baseUrl}}"], "path": ["auth","login"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"owner@taskflow.dev\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "1.12 Any protected endpoint — No token (401)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 401 without token', () => pm.response.to.have.status(401));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/projects", "host": ["{{baseUrl}}"], "path": ["projects"] }
+          }
+        },
+
+        {
+          "name": "1.13 Any protected endpoint — Malformed token (401)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 401 for bad token', () => pm.response.to.have.status(401));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer this.is.not.a.valid.jwt" }],
+            "url": { "raw": "{{baseUrl}}/projects", "host": ["{{baseUrl}}"], "path": ["projects"] }
+          }
+        }
+
+      ]
+    },
+
+    {
+      "name": "2. Projects",
+      "description": "Full CRUD for projects including ownership checks and access control.",
+      "item": [
+
+        {
+          "name": "2.1 Create project (201)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+                "pm.test('Project saved with correct owner', () => {",
+                "  const body = pm.response.json();",
+                "  pm.expect(body.id).to.be.a('string');",
+                "  pm.expect(body.ownerId).to.eql(pm.collectionVariables.get('ownerId'));",
+                "  pm.collectionVariables.set('projectId', body.id);",
+                "});"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type",  "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{ownerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/projects", "host": ["{{baseUrl}}"], "path": ["projects"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Alpha Project\",\n  \"description\": \"End-to-end test project\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "2.2 Create second project (201)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+                "pm.collectionVariables.set('project2Id', pm.response.json().id);"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type",  "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{ownerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/projects", "host": ["{{baseUrl}}"], "path": ["projects"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Beta Project\",\n  \"description\": \"Second project for pagination testing\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "2.3 Create project — No name (400)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 400', () => pm.response.to.have.status(400));",
+                "pm.test('Validation error returned', () => {",
+                "  pm.expect(pm.response.json()).to.have.property('error');",
+                "});"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type",  "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{ownerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/projects", "host": ["{{baseUrl}}"], "path": ["projects"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"Name is missing\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "2.4 List projects — Owner sees own projects (200)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                "pm.test('Projects array returned', () => {",
+                "  const body = pm.response.json();",
+                "  pm.expect(body.projects).to.be.an('array').with.lengthOf.at.least(2);",
+                "});"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{ownerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/projects", "host": ["{{baseUrl}}"], "path": ["projects"] }
+          }
+        },
+
+        {
+          "name": "2.5 List projects — With pagination params (200)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{ownerToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/projects?page=1&limit=5",
+              "host": ["{{baseUrl}}"], "path": ["projects"],
+              "query": [
+                { "key": "page",  "value": "1" },
+                { "key": "limit", "value": "5" }
+              ]
+            }
+          }
+        },
+
+        {
+          "name": "2.6 List projects — Outsider sees empty list (200)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                "pm.test('Outsider has no projects', () => {",
+                "  const body = pm.response.json();",
+                "  pm.expect(body.projects).to.be.an('array').with.lengthOf(0);",
+                "});"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{outsiderToken}}" }],
+            "url": { "raw": "{{baseUrl}}/projects", "host": ["{{baseUrl}}"], "path": ["projects"] }
+          }
+        },
+
+        {
+          "name": "2.7 Get project by ID — Owner (200)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                "pm.test('Returns project with tasks array', () => {",
+                "  const body = pm.response.json();",
+                "  pm.expect(body.id).to.eql(pm.collectionVariables.get('projectId'));",
+                "  pm.expect(body.tasks).to.be.an('array');",
+                "});"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{ownerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}", "host": ["{{baseUrl}}"], "path": ["projects","{{projectId}}"] }
+          }
+        },
+
+        {
+          "name": "2.8 Get project by ID — Outsider (403)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 403 for outsider', () => pm.response.to.have.status(403));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{outsiderToken}}" }],
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}", "host": ["{{baseUrl}}"], "path": ["projects","{{projectId}}"] }
+          }
+        },
+
+        {
+          "name": "2.9 Get project — Non-existent ID (404)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 404', () => pm.response.to.have.status(404));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{ownerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/projects/00000000-0000-0000-0000-000000000000", "host": ["{{baseUrl}}"], "path": ["projects","00000000-0000-0000-0000-000000000000"] }
+          }
+        },
+
+        {
+          "name": "2.10 Update project — Owner changes name (200)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                "pm.test('Name updated', () => {",
+                "  pm.expect(pm.response.json().name).to.eql('Alpha Project Updated');",
+                "});"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type",  "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{ownerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}", "host": ["{{baseUrl}}"], "path": ["projects","{{projectId}}"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Alpha Project Updated\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "2.11 Update project — Description only (partial PATCH) (200)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type",  "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{ownerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}", "host": ["{{baseUrl}}"], "path": ["projects","{{projectId}}"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"Updated description only\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "2.12 Update project — Empty name string (400)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 400 for empty name', () => pm.response.to.have.status(400));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type",  "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{ownerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}", "host": ["{{baseUrl}}"], "path": ["projects","{{projectId}}"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "2.13 Update project — Outsider (403)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 403', () => pm.response.to.have.status(403));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type",  "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{outsiderToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}", "host": ["{{baseUrl}}"], "path": ["projects","{{projectId}}"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Hijacked Name\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "2.14 Update project — Non-existent ID (404)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 404', () => pm.response.to.have.status(404));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type",  "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{ownerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/projects/00000000-0000-0000-0000-000000000000", "host": ["{{baseUrl}}"], "path": ["projects","00000000-0000-0000-0000-000000000000"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Ghost Project\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "2.15 Delete project — Outsider (403)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 403', () => pm.response.to.have.status(403));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{outsiderToken}}" }],
+            "url": { "raw": "{{baseUrl}}/projects/{{project2Id}}", "host": ["{{baseUrl}}"], "path": ["projects","{{project2Id}}"] }
+          }
+        },
+
+        {
+          "name": "2.16 Delete project — Owner (204)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 204 No Content', () => pm.response.to.have.status(204));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{ownerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/projects/{{project2Id}}", "host": ["{{baseUrl}}"], "path": ["projects","{{project2Id}}"] }
+          }
+        },
+
+        {
+          "name": "2.17 Delete project — Already deleted (404)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 404 after delete', () => pm.response.to.have.status(404));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{ownerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/projects/{{project2Id}}", "host": ["{{baseUrl}}"], "path": ["projects","{{project2Id}}"] }
+          }
+        }
+
+      ]
+    },
+
+    {
+      "name": "3. Tasks — Setup (create tasks)",
+      "description": "Creates the tasks used across all downstream test scenarios.",
+      "item": [
+
+        {
+          "name": "3.1 Create task — Minimal (title only) (201)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+                "pm.test('Defaults applied', () => {",
+                "  const body = pm.response.json();",
+                "  pm.expect(body.status).to.eql('todo');",
+                "  pm.expect(body.priority).to.eql('medium');",
+                "  pm.expect(body.assigneeId).to.be.null;",
+                "  pm.collectionVariables.set('taskId', body.id);",
+                "});"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type",  "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{ownerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}/tasks", "host": ["{{baseUrl}}"], "path": ["projects","{{projectId}}","tasks"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Unassigned task\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "3.2 Create task — Full body, assigned to Assignee (201)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+                "pm.test('Assignee set and fields match', () => {",
+                "  const body = pm.response.json();",
+                "  pm.expect(body.assigneeId).to.eql(pm.collectionVariables.get('assigneeId'));",
+                "  pm.expect(body.priority).to.eql('high');",
+                "  pm.collectionVariables.set('assignedTaskId', body.id);",
+                "});"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type",  "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{ownerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}/tasks", "host": ["{{baseUrl}}"], "path": ["projects","{{projectId}}","tasks"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Design homepage\",\n  \"description\": \"Wireframes and mockups for the main page\",\n  \"priority\": \"high\",\n  \"assignee_id\": \"{{assigneeId}}\",\n  \"due_date\": \"2099-12-31\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "3.3 Create task — Third task for delete tests (201)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 201', () => pm.response.to.have.status(201));",
+                "pm.collectionVariables.set('task3Id', pm.response.json().id);"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type",  "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{ownerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}/tasks", "host": ["{{baseUrl}}"], "path": ["projects","{{projectId}}","tasks"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Task to be deleted\",\n  \"description\": \"This task will be deleted in the delete tests\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "3.4 Create task — By non-owner Assignee (403)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 403 — non-owner cannot create tasks', () => pm.response.to.have.status(403));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type",  "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{assigneeToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}/tasks", "host": ["{{baseUrl}}"], "path": ["projects","{{projectId}}","tasks"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Assignee trying to create task\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "3.5 Create task — No title (400)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 400', () => pm.response.to.have.status(400));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type",  "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{ownerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}/tasks", "host": ["{{baseUrl}}"], "path": ["projects","{{projectId}}","tasks"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"Missing title\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "3.6 Create task — Due date in the past (400)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 400 for past due date', () => pm.response.to.have.status(400));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type",  "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{ownerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}/tasks", "host": ["{{baseUrl}}"], "path": ["projects","{{projectId}}","tasks"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Overdue task\",\n  \"due_date\": \"2020-01-01\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "3.7 Create task — Non-existent project (404)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 404', () => pm.response.to.have.status(404));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type",  "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{ownerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/projects/00000000-0000-0000-0000-000000000000/tasks", "host": ["{{baseUrl}}"], "path": ["projects","00000000-0000-0000-0000-000000000000","tasks"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Task on ghost project\"\n}"
+            }
+          }
+        }
+
+      ]
+    },
+
+    {
+      "name": "4. Tasks — Listing & Filtering",
+      "description": "GET /projects/{id}/tasks and GET /tasks with all filter combinations and access control.",
+      "item": [
+
+        {
+          "name": "4.1 List project tasks — Owner, no filter (200)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                "pm.test('Tasks array returned', () => {",
+                "  pm.expect(pm.response.json().tasks).to.be.an('array').with.lengthOf.at.least(2);",
+                "});"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{ownerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}/tasks", "host": ["{{baseUrl}}"], "path": ["projects","{{projectId}}","tasks"] }
+          }
+        },
+
+        {
+          "name": "4.2 List project tasks — Filter by status=todo (200)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                "pm.test('All returned tasks are todo', () => {",
+                "  const tasks = pm.response.json().tasks;",
+                "  tasks.forEach(t => pm.expect(t.status).to.eql('todo'));",
+                "});"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{ownerToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{projectId}}/tasks?status=todo",
+              "host": ["{{baseUrl}}"], "path": ["projects","{{projectId}}","tasks"],
+              "query": [{ "key": "status", "value": "todo" }]
+            }
+          }
+        },
+
+        {
+          "name": "4.3 List project tasks — Filter by assignee (200)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                "pm.test('All returned tasks belong to assignee', () => {",
+                "  const tasks = pm.response.json().tasks;",
+                "  const assigneeId = pm.collectionVariables.get('assigneeId');",
+                "  tasks.forEach(t => pm.expect(t.assigneeId).to.eql(assigneeId));",
+                "});"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{ownerToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{projectId}}/tasks?assignee={{assigneeId}}",
+              "host": ["{{baseUrl}}"], "path": ["projects","{{projectId}}","tasks"],
+              "query": [{ "key": "assignee", "value": "{{assigneeId}}" }]
+            }
+          }
+        },
+
+        {
+          "name": "4.4 List project tasks — Filter by status + assignee (200)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{ownerToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/projects/{{projectId}}/tasks?status=todo&assignee={{assigneeId}}",
+              "host": ["{{baseUrl}}"], "path": ["projects","{{projectId}}","tasks"],
+              "query": [
+                { "key": "status",   "value": "todo" },
+                { "key": "assignee", "value": "{{assigneeId}}" }
+              ]
+            }
+          }
+        },
+
+        {
+          "name": "4.5 List project tasks — Assignee user (has access via assignment) (200)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 200 — assignee has need-to-know access', () => pm.response.to.have.status(200));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{assigneeToken}}" }],
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}/tasks", "host": ["{{baseUrl}}"], "path": ["projects","{{projectId}}","tasks"] }
+          }
+        },
+
+        {
+          "name": "4.6 List project tasks — Outsider (403 need-to-know)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 403 — outsider blocked by need-to-know', () => pm.response.to.have.status(403));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{outsiderToken}}" }],
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}/tasks", "host": ["{{baseUrl}}"], "path": ["projects","{{projectId}}","tasks"] }
+          }
+        },
+
+        {
+          "name": "4.7 List project tasks — Non-existent project (404)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 404', () => pm.response.to.have.status(404));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{ownerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/projects/00000000-0000-0000-0000-000000000000/tasks", "host": ["{{baseUrl}}"], "path": ["projects","00000000-0000-0000-0000-000000000000","tasks"] }
+          }
+        },
+
+        {
+          "name": "4.8 My tasks — Assignee, no filter (200)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                "pm.test('Returns only tasks assigned to me', () => {",
+                "  const body = pm.response.json();",
+                "  pm.expect(body.tasks).to.be.an('array').with.lengthOf.at.least(1);",
+                "  const assigneeId = pm.collectionVariables.get('assigneeId');",
+                "  body.tasks.forEach(t => pm.expect(t.assigneeId).to.eql(assigneeId));",
+                "});"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{assigneeToken}}" }],
+            "url": { "raw": "{{baseUrl}}/tasks", "host": ["{{baseUrl}}"], "path": ["tasks"] }
+          }
+        },
+
+        {
+          "name": "4.9 My tasks — Filter by status=todo (200)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                "pm.test('All tasks are todo', () => {",
+                "  pm.response.json().tasks.forEach(t => pm.expect(t.status).to.eql('todo'));",
+                "});"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{assigneeToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/tasks?status=todo",
+              "host": ["{{baseUrl}}"], "path": ["tasks"],
+              "query": [{ "key": "status", "value": "todo" }]
+            }
+          }
+        },
+
+        {
+          "name": "4.10 My tasks — Owner has no assigned tasks (200, empty)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{ownerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/tasks", "host": ["{{baseUrl}}"], "path": ["tasks"] }
+          }
+        }
+
+      ]
+    },
+
+    {
+      "name": "5. Tasks — Updates (Permission Matrix)",
+      "description": "Covers every cell of the update permission matrix: owner-all, creator-all, assignee-status-only, blocked fields, outsider.",
+      "item": [
+
+        {
+          "name": "5.1 Update — Owner updates all fields (200)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                "pm.test('All fields updated', () => {",
+                "  const body = pm.response.json();",
+                "  pm.expect(body.title).to.eql('Updated by Owner');",
+                "  pm.expect(body.status).to.eql('in_progress');",
+                "  pm.expect(body.priority).to.eql('low');",
+                "});"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type",  "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{ownerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/tasks/{{taskId}}", "host": ["{{baseUrl}}"], "path": ["tasks","{{taskId}}"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Updated by Owner\",\n  \"description\": \"Owner can change everything\",\n  \"status\": \"in_progress\",\n  \"priority\": \"low\",\n  \"due_date\": \"2099-06-30\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "5.2 Update — Owner assigns task to Assignee (200)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                "pm.test('Assignee updated', () => {",
+                "  pm.expect(pm.response.json().assigneeId).to.eql(pm.collectionVariables.get('assigneeId'));",
+                "});"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type",  "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{ownerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/tasks/{{taskId}}", "host": ["{{baseUrl}}"], "path": ["tasks","{{taskId}}"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"assignee_id\": \"{{assigneeId}}\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "5.3 Update — Assignee updates status only (200)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                "pm.test('Status updated by assignee', () => {",
+                "  pm.expect(pm.response.json().status).to.eql('done');",
+                "});"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type",  "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{assigneeToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/tasks/{{taskId}}", "host": ["{{baseUrl}}"], "path": ["tasks","{{taskId}}"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"done\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "5.4 Update — Assignee tries to change priority (403)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 403 — assignee cannot change priority', () => pm.response.to.have.status(403));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type",  "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{assigneeToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/tasks/{{taskId}}", "host": ["{{baseUrl}}"], "path": ["tasks","{{taskId}}"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"priority\": \"high\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "5.5 Update — Assignee tries to change title (403)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 403 — assignee cannot change title', () => pm.response.to.have.status(403));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type",  "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{assigneeToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/tasks/{{taskId}}", "host": ["{{baseUrl}}"], "path": ["tasks","{{taskId}}"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Hijacked title\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "5.6 Update — Assignee tries to change due_date (403)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 403 — assignee cannot change due_date', () => pm.response.to.have.status(403));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type",  "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{assigneeToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/tasks/{{taskId}}", "host": ["{{baseUrl}}"], "path": ["tasks","{{taskId}}"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"due_date\": \"2099-12-31\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "5.7 Update — Assignee tries to reassign task (403)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 403 — assignee cannot change assignee_id', () => pm.response.to.have.status(403));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type",  "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{assigneeToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/tasks/{{taskId}}", "host": ["{{baseUrl}}"], "path": ["tasks","{{taskId}}"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"assignee_id\": \"{{outsiderId}}\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "5.8 Update — Outsider (not owner/creator/assignee) (403)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 403 — outsider blocked entirely', () => pm.response.to.have.status(403));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type",  "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{outsiderToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/tasks/{{taskId}}", "host": ["{{baseUrl}}"], "path": ["tasks","{{taskId}}"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"done\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "5.9 Update — Empty title string (400)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 400 for empty title', () => pm.response.to.have.status(400));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type",  "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{ownerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/tasks/{{taskId}}", "host": ["{{baseUrl}}"], "path": ["tasks","{{taskId}}"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "5.10 Update — Due date in the past (400)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 400 for past due_date', () => pm.response.to.have.status(400));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type",  "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{ownerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/tasks/{{taskId}}", "host": ["{{baseUrl}}"], "path": ["tasks","{{taskId}}"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"due_date\": \"2019-01-01\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "5.11 Update — Non-existent task (404)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 404', () => pm.response.to.have.status(404));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type",  "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{ownerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/tasks/00000000-0000-0000-0000-000000000000", "host": ["{{baseUrl}}"], "path": ["tasks","00000000-0000-0000-0000-000000000000"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"done\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "5.12 Update — Invalid status value (400)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 400 for invalid enum', () => pm.response.to.have.status(400));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type",  "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{ownerToken}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/tasks/{{taskId}}", "host": ["{{baseUrl}}"], "path": ["tasks","{{taskId}}"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"pending\"\n}"
+            }
+          }
+        }
+
+      ]
+    },
+
+    {
+      "name": "6. Tasks — Delete",
+      "description": "Delete scenarios: project owner, task creator, and unauthorized users.",
+      "item": [
+
+        {
+          "name": "6.1 Delete — Outsider (403)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 403 — outsider cannot delete', () => pm.response.to.have.status(403));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{outsiderToken}}" }],
+            "url": { "raw": "{{baseUrl}}/tasks/{{task3Id}}", "host": ["{{baseUrl}}"], "path": ["tasks","{{task3Id}}"] }
+          }
+        },
+
+        {
+          "name": "6.2 Delete — Assignee (not creator, not owner) (403)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 403 — assignee cannot delete (not creator)', () => pm.response.to.have.status(403));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{assigneeToken}}" }],
+            "url": { "raw": "{{baseUrl}}/tasks/{{task3Id}}", "host": ["{{baseUrl}}"], "path": ["tasks","{{task3Id}}"] }
+          }
+        },
+
+        {
+          "name": "6.3 Delete — Owner (204)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 204', () => pm.response.to.have.status(204));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{ownerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/tasks/{{task3Id}}", "host": ["{{baseUrl}}"], "path": ["tasks","{{task3Id}}"] }
+          }
+        },
+
+        {
+          "name": "6.4 Delete — Already deleted task (404)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 404 after delete', () => pm.response.to.have.status(404));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{ownerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/tasks/{{task3Id}}", "host": ["{{baseUrl}}"], "path": ["tasks","{{task3Id}}"] }
+          }
+        },
+
+        {
+          "name": "6.5 Delete — Non-existent task UUID (404)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 404', () => pm.response.to.have.status(404));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Authorization", "value": "Bearer {{ownerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/tasks/00000000-0000-0000-0000-000000000000", "host": ["{{baseUrl}}"], "path": ["tasks","00000000-0000-0000-0000-000000000000"] }
+          }
+        }
+
+      ]
+    },
+
+    {
+      "name": "7. Stats (Bonus)",
+      "description": "GET /projects/{id}/stats — access control and response structure.",
+      "item": [
+
+        {
+          "name": "7.1 Get stats — Owner (200)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                "pm.test('Response has correct structure', () => {",
+                "  const body = pm.response.json();",
+                "  pm.expect(body).to.have.property('total');",
+                "  pm.expect(body.todo).to.be.a('number');",
+                "  pm.expect(body.inProgress).to.be.a('number');",
+                "  pm.expect(body.done).to.be.a('number');",
+                "  pm.expect(body.total).to.eql(body.todo + body.inProgress + body.done);",
+                "  pm.expect(body.byAssignee).to.be.an('array');",
+                "});"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{ownerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}/stats", "host": ["{{baseUrl}}"], "path": ["projects","{{projectId}}","stats"] }
+          }
+        },
+
+        {
+          "name": "7.2 Get stats — Assignee (has access) (200)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 200 — assignee can view stats', () => pm.response.to.have.status(200));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{assigneeToken}}" }],
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}/stats", "host": ["{{baseUrl}}"], "path": ["projects","{{projectId}}","stats"] }
+          }
+        },
+
+        {
+          "name": "7.3 Get stats — Outsider (403)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 403 — outsider blocked', () => pm.response.to.have.status(403));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{outsiderToken}}" }],
+            "url": { "raw": "{{baseUrl}}/projects/{{projectId}}/stats", "host": ["{{baseUrl}}"], "path": ["projects","{{projectId}}","stats"] }
+          }
+        },
+
+        {
+          "name": "7.4 Get stats — Non-existent project (404)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 404', () => pm.response.to.have.status(404));"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{ownerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/projects/00000000-0000-0000-0000-000000000000/stats", "host": ["{{baseUrl}}"], "path": ["projects","00000000-0000-0000-0000-000000000000","stats"] }
+          }
+        }
+
+      ]
+    },
+
+    {
+      "name": "8. Seed Data Smoke Test",
+      "description": "Verifies the seeded test@example.com / password123 credentials work out-of-the-box.",
+      "item": [
+
+        {
+          "name": "8.1 Login with seed credentials (200)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 200 — seed credentials valid', () => pm.response.to.have.status(200));",
+                "pm.test('Token returned', () => {",
+                "  pm.expect(pm.response.json().token).to.be.a('string').and.not.empty;",
+                "});"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/auth/login", "host": ["{{baseUrl}}"], "path": ["auth","login"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"test@example.com\",\n  \"password\": \"password123\"\n}"
+            }
+          }
+        },
+
+        {
+          "name": "8.2 Health check (200)",
+          "event": [{
+            "listen": "test",
+            "script": {
+              "exec": [
+                "pm.test('Status is 200 — application is up', () => pm.response.to.have.status(200));",
+                "pm.test('Status is UP', () => {",
+                "  const body = pm.response.json();",
+                "  pm.expect(body.status).to.eql('UP');",
+                "});"
+              ],
+              "type": "text/javascript"
+            }
+          }],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "http://localhost:8080/api/v1/actuator/health", "host": ["localhost"], "port": "8080", "path": ["api","v1","actuator","health"] }
+          }
+        }
+
+      ]
+    }
+
+  ]
+}

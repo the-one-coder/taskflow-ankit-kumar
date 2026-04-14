@@ -1,0 +1,48 @@
+spring:
+  application:
+    name: ms.task.management
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    database-platform: org.hibernate.dialect.PostgreSQLDialect
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+    show-sql: false
+  flyway:
+    enabled: false # Disabled — migrations run via dedicated 'migrate' service in compose file
+
+server:
+  servlet:
+    context-path: /api/v1
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: always
+
+app:
+  jwt:
+    secret: ${JWT_SECRET}
+    expiration-ms: 86400000
+  rate-limit:
+    requests-per-minute: 100
+  async:
+    core-pool-size: 10
+    max-pool-size: 50
+    queue-capacity: 100
+    timeout-ms: 30000
+
+logging:
+  level:
+    root: INFO
+    com.ms.task.management: DEBUG
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%X{correlationId}] %-5level --- [%thread] %logger{36} : %msg%n"
